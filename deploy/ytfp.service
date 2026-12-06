@@ -1,0 +1,21 @@
+# Bare-metal alternative to Docker:
+#   python -m venv /opt/ytfp/venv && /opt/ytfp/venv/bin/pip install -r requirements.txt -r requirements-ml.txt
+#   sudo cp deploy/ytfp.service /etc/systemd/system/ && sudo systemctl enable --now ytfp
+[Unit]
+Description=YouTube frame mining pipeline
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ytfp
+WorkingDirectory=/opt/ytfp
+EnvironmentFile=/opt/ytfp/.env
+ExecStartPre=/opt/ytfp/venv/bin/pip install -q -U yt-dlp
+ExecStartPre=/opt/ytfp/venv/bin/python -m ytfp.main validate
+ExecStart=/opt/ytfp/venv/bin/python -m ytfp.main run
+Restart=always
+RestartSec=30
+TimeoutStopSec=150
+
+[Install]
+WantedBy=multi-user.target

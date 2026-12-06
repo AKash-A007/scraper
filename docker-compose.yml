@@ -1,0 +1,50 @@
+# docker compose up -d                                  -> pipeline only
+# docker compose --profile monitoring up -d             -> + Prometheus (9090) + Grafana (3000)
+# docker compose --profile labelstudio up -d            -> + Label Studio (8080) for annotators
+services:
+  pipeline:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    stop_grace_period: 2m
+    volumes:
+      - ./config.yaml:/app/config.yaml        # edit keywords live, no rebuild
+      - ./data:/app/data
+      - ./output:/app/output
+    ports: ["9108:9108"]
+    deploy:                                    # remove this block on a CPU-only machine
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }]
+    logging:
+      driver: json-file
+      options: { max-size: "50m", max-file: "5" }
+
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: [monitoring]
+    restart: unless-stopped
+    volumes: ["./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["9090:9090"]
+
+  grafana:
+    image: grafana/grafana:latest
+    profiles: [monitoring]
+    restart: unless-stopped
+    environment: { GF_AUTH_ANONYMOUS_ENABLED: "true", GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer }
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+
+  labelstudio:
+    image: heartexlabs/label-studio:latest
+    profiles: [labelstudio]
+    restart: unless-stopped
+    environment:
+      LABEL_STUDIO_LOCAL_FILES_SERVING_ENABLED: "true"
+      LABEL_STUDIO_LOCAL_FILES_DOCUMENT_ROOT: /label-studio/files
+    volumes:
+      - ./output:/label-studio/files:ro        # annotators see batches directly (local storage)
+      - ./data/labelstudio:/label-studio/data
+    ports: ["8080:8080"]

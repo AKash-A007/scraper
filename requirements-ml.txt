@@ -1,0 +1,4 @@
+# relevance filter + pre-labelling (GPU recommended). Linux PyPI torch wheels include CUDA.
+torch>=2.3
+open_clip_torch>=2.24
+ultralytics>=8.3            # only used if prelabel.enabled

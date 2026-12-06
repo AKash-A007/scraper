@@ -1,0 +1,137 @@
+# ====================== YT FRAME PIPELINE - CONFIG ======================
+# Only keys you want to change are needed; everything else falls back to
+# defaults in ytfp/config.py. Validate with:  python -m ytfp.main validate
+# Keywords / thresholds hot-reload while running (no restart needed).
+
+paths:
+  work_dir: ./data          # state DB, temp videos, logs, embeddings
+  output_dir: ./output      # annotator batches
+
+# ---------------------------------------------------------------- 1. DISCOVER
+youtube:
+  api_key_env: YOUTUBE_API_KEY
+  max_search_calls_per_day: 95     # Google default is 100 search.list calls/day
+  results_per_search: 50
+  video_license: creativeCommon    # creativeCommon (recommended) | any  -> see README "Legal"
+  video_definition: high
+  min_duration_s: 20
+  max_duration_s: 1800
+  relevance_language: en
+  region_code: null
+  safe_search: moderate
+  refresh_hours: 24                # re-check exhausted queries for NEW uploads
+  max_videos_per_channel: 15       # diversity: one channel can't dominate the dataset
+  title_blocklist: [reaction, compilation, "top 10", gameplay, minecraft, gta, animation, tutorial, unboxing, shorts]
+  channel_blocklist: []
+
+# One group = one target concept. queries -> YouTube search;
+# positive / negative -> CLIP prompts for what a GOOD / JUNK frame looks like.
+keyword_groups:
+  - name: ship_at_sea
+    queries:
+      - "cargo ship sailing open sea drone footage"
+      - "fishing boat at sea aerial view"
+      - "speedboat ocean drone 4k"
+    positive:
+      - "an aerial photo of a ship on the sea"
+      - "a photo of a boat on the water"
+    negative:
+      - "a person talking to the camera"
+      - "a title card with text"
+      - "a screenshot of a website or app"
+      - "a black screen"
+      - "an animated cartoon or video game"
+
+# ---------------------------------------------------------------- 2. DOWNLOAD
+download:
+  workers: 3                 # parallel downloads
+  buffer_max: 6              # max videos on disk waiting for processing
+  max_height: 1080
+  max_filesize_mb: 800
+  min_free_disk_gb: 10
+  rate_limit_kbps: null
+  proxy_env: YTDLP_PROXY     # optional residential proxy if YouTube blocks your server IP
+  cookies_file: null
+  delete_video_after: true
+
+# ---------------------------------------------------------------- 3-5. FRAMES / QUALITY / DEDUP
+frames:
+  sample_fps: 1.0            # output frames per second of video (before dedup)
+  oversample: 4              # decode 4x more and keep the SHARPEST frame of each window
+  max_frames_per_video: 300
+  resize_max_side: 1920
+  jpeg_quality: 95
+  skip_first_s: 3
+  skip_last_s: 5
+
+quality:
+  min_side_px: 480
+  blur_threshold: 80.0       # Laplacian variance - check output/_rejects/ to tune
+  min_brightness: 25
+  max_brightness: 235
+  min_contrast_std: 18
+  save_rejects_sample: true
+
+dedup:
+  phash_threshold_in_video: 10
+  phash_threshold_global: 6
+  clip_cosine_threshold: 0.95
+
+# ---------------------------------------------------------------- 6. RELEVANCE
+relevance:
+  enabled: true              # CLIP zero-shot; GPU recommended
+  model: ViT-B-32
+  pretrained: laion2b_s34b_b79k
+  device: auto
+  min_score: 0.55
+  batch_size: 64
+
+# ---------------------------------------------------------------- 7. PRIVACY + PRE-LABEL
+privacy:
+  blur_faces: false          # turn on if the dataset may leave the company / contains bystanders
+
+prelabel:
+  enabled: false             # model-assisted labelling: annotators fix boxes instead of drawing them
+  model: yolo11n.pt          # later: your own fine-tuned weights (data flywheel)
+  conf: 0.25
+  classes: null              # e.g. [8] for COCO 'boat' only
+  device: auto
+
+# ---------------------------------------------------------------- 8. EXPORT / DELIVERY
+export:
+  batch_size: 500
+  max_batch_age_hours: 6
+  target_frames_per_group: 20000   # stop searching a group once it has this many frames (null = unlimited)
+  val_percent: 10                  # split BY VIDEO -> no train/val leakage
+  test_percent: 0
+  contact_sheet: true
+  label_studio:
+    enabled: false
+    url: http://localhost:8080
+    token_env: LABEL_STUDIO_TOKEN
+    project_id: 1
+    image_url_prefix: null   # e.g. "s3://bucket/yt-frames/" or "/data/local-files/?d=batches/" to import WITH pre-labels
+
+storage:
+  s3:
+    enabled: false
+    bucket: ""
+    prefix: yt-frames/
+    endpoint_url: null       # set for MinIO / on-prem object storage
+    region: null
+
+notify:
+  webhook_env: NOTIFY_WEBHOOK_URL   # Slack / Discord / Google Chat incoming webhook
+  on_batch_ready: true
+  on_errors: true
+  stall_hours: 3
+
+metrics:
+  enabled: true
+  port: 9108                 # Prometheus scrapes http://host:9108/metrics
+
+runner:
+  max_queue: 300
+  max_attempts: 4
+  retry_base_minutes: 10     # backoff: 10m, 30m, 90m ...
+  idle_sleep_s: 60
